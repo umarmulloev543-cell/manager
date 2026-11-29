@@ -47,6 +47,15 @@ function normalizePhone(raw) {
   if (d.length < 11 || d.length > 15) return null;
   return "+" + d;
 }
+function cleanText(raw) {
+  // Убираем невидимые символы, пустые «строки-пробелы» и длинные серии переносов.
+  return String(raw || "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u200B-\u200F\u2060\uFEFF\u3164\u2800\u115F\u1160]/g, "")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
 function cleanName(raw) {
   return String(raw || "").replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim().slice(0, 30);
 }
@@ -258,7 +267,7 @@ async function handleApi(req, res, p) {
 
     if (m === "POST" && parts[4] === "messages") {
       const body = await readJson(req);
-      const text = String(body.text || "").replace(/\r\n/g, "\n").trim().slice(0, MAX_MSG_LEN);
+      const text = cleanText(body.text).slice(0, MAX_MSG_LEN);
       if (!text) return fail(res, 400, "Пустое сообщение");
       const now = Date.now();
       if (now - (lastMsgAt.get(user.id) || 0) < 250) return fail(res, 429, "Слишком часто");
