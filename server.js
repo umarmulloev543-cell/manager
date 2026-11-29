@@ -6,6 +6,10 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
+// Уведомления: библиотека web-push ставится командой npm install. Без неё всё остальное работает.
+let webpush = null;
+try { webpush = require("web-push"); } catch (e) { /* уведомления отключены */ }
+
 const PORT = process.env.PORT || 3000;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data.json");
 const PUBLIC_DIR = __dirname;
@@ -20,22 +24,102 @@ const SMS_ENABLED = !!(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH
 // (когда хостинг не задал PORT) или вручную через DEV_MODE=1. НЕ включай его на публичном сайте.
 const DEV_MODE = !SMS_ENABLED && (process.env.DEV_MODE === "1" || !process.env.PORT);
 
-// ---------- Хранилище (JSON-файл) ----------
+// ---------- Хранилище ----------
+// Если задана переменная DATABASE_URL, всё хранится в базе PostgreSQL и переживает перезапуски.
+// Иначе используется файл (на бесплатном хостинге он стирается при перезапуске).
 let db = { users: {}, sessions: {}, chats: {} };
-try { db = Object.assign(db, JSON.parse(fs.readFileSync(DATA_FILE, "utf8"))); } catch (e) { /* первый запуск */ }
+
+let pool = null;
+if (process.env.DATABASE_URL) {
+  try {
+    const { Pool } = require("pg");
+    const local = /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL);
+    pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: local ? false : { rejectUnauthorized: false }, max: 3 });
+    pool.on("error", (e) => console.error("База данных:", e.message));
+  } catch (e) {
+    console.error("DATABASE_URL задана, но библиотека pg не установлена. Нужно выполнить npm install.");
+    process.exit(1);
+  }
+}
+
+async function loadDb() {
+  if (pool) {
+    await pool.query("CREATE TABLE IF NOT EXISTS app_state (id integer PRIMARY KEY, data jsonb NOT NULL)");
+    const r = await pool.query("SELECT data FROM app_state WHERE id = 1");
+    if (r.rows[0]) db = Object.assign(db, r.rows[0].data);
+    console.log("Данные загружены из базы данных.");
+  } else {
+    try { db = Object.assign(db, JSON.parse(fs.readFileSync(DATA_FILE, "utf8"))); } catch (e) { /* первый запуск */ }
+  }
+}
+
+function persist() {
+  const json = JSON.stringify(db);
+  if (pool) {
+    return pool.query(
+      "INSERT INTO app_state (id, data) VALUES (1, $1::jsonb) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data",
+      [json]
+    ).catch((e) => console.error("Не удалось сохранить в базу:", e.message));
+  }
+  const tmp = DATA_FILE + ".tmp";
+  fs.writeFile(tmp, json, (err) => { if (!err) fs.rename(tmp, DATA_FILE, () => {}); });
+  return Promise.resolve();
+}
 
 let saveTimer = null;
 function save() {
   if (saveTimer) return;
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    const tmp = DATA_FILE + ".tmp";
-    fs.writeFile(tmp, JSON.stringify(db), (err) => { if (!err) fs.rename(tmp, DATA_FILE, () => {}); });
-  }, 500);
+  saveTimer = setTimeout(() => { saveTimer = null; persist(); }, 500);
 }
-function flushSync() { try { fs.writeFileSync(DATA_FILE, JSON.stringify(db)); } catch (e) { /* ничего */ } }
-process.on("SIGTERM", () => { flushSync(); process.exit(0); });
-process.on("SIGINT", () => { flushSync(); process.exit(0); });
+function shutdown() {
+  if (pool) {
+    // успеваем дописать последние изменения перед остановкой
+    setTimeout(() => process.exit(0), 3000).unref();
+    persist().then(() => process.exit(0));
+  } else {
+    try { fs.writeFileSync(DATA_FILE, JSON.stringify(db)); } catch (e) { /* ничего */ }
+    process.exit(0);
+  }
+}
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
+
+// ---------- Уведомления (Web Push) ----------
+let PUSH_READY = false;
+function initPush() {
+  if (!db.push) db.push = { vapid: null, subs: {} };
+  if (!db.push.subs) db.push.subs = {};
+  if (!webpush) return;
+  try {
+    if (!db.push.vapid) { db.push.vapid = webpush.generateVAPIDKeys(); save(); }
+    const subject = process.env.VAPID_SUBJECT || process.env.RENDER_EXTERNAL_URL || "mailto:admin@example.com";
+    webpush.setVapidDetails(subject, db.push.vapid.publicKey, db.push.vapid.privateKey);
+    PUSH_READY = true;
+  } catch (e) { console.error("Уведомления отключены:", e.message); }
+}
+const lastVisible = new Map(); // userId -> когда приложение было открыто на экране
+
+function notifyPeer(from, peerId, chat, text) {
+  if (!PUSH_READY) return;
+  const subs = db.push.subs[peerId];
+  if (!subs || !subs.length) return;
+  if (Date.now() - (lastVisible.get(peerId) || 0) < 35000) return; // человек сейчас в приложении
+  const payload = JSON.stringify({
+    title: from.name || from.phone,
+    body: text.replace(/\s+/g, " ").slice(0, 140),
+    chatId: chat.id
+  });
+  subs.slice().forEach((sub) => {
+    webpush.sendNotification(sub, payload, { TTL: 3600, urgency: "high" }).catch((err) => {
+      if (err && (err.statusCode === 404 || err.statusCode === 410)) {
+        db.push.subs[peerId] = (db.push.subs[peerId] || []).filter((x) => x.endpoint !== sub.endpoint);
+        save();
+      } else {
+        console.error("Push не отправлен:", err && (err.statusCode || err.message));
+      }
+    });
+  });
+}
 
 // ---------- Вспомогательное ----------
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
@@ -221,6 +305,44 @@ async function handleApi(req, res, p) {
     return json(res, 200, { user: publicUser(user) });
   }
 
+  // --- Уведомления ---
+  if (m === "GET" && p === "/api/push/key") {
+    return json(res, 200, { publicKey: PUSH_READY ? db.push.vapid.publicKey : null });
+  }
+  if (m === "POST" && p === "/api/push/subscribe") {
+    if (!PUSH_READY) return fail(res, 503, "Уведомления на сервере не включены");
+    const body = await readJson(req);
+    const sub = body.subscription || {};
+    const ok = typeof sub.endpoint === "string" && /^https:\/\//.test(sub.endpoint) && sub.endpoint.length < 1000 &&
+      sub.keys && typeof sub.keys.p256dh === "string" && sub.keys.p256dh.length < 200 &&
+      typeof sub.keys.auth === "string" && sub.keys.auth.length < 100;
+    if (!ok) return fail(res, 400, "Неверная подписка");
+    // одно устройство = один аккаунт: убираем эту подписку у всех остальных
+    Object.keys(db.push.subs).forEach((uid) => {
+      db.push.subs[uid] = db.push.subs[uid].filter((x) => x.endpoint !== sub.endpoint);
+      if (!db.push.subs[uid].length) delete db.push.subs[uid];
+    });
+    const list = db.push.subs[user.id] || [];
+    list.push({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } });
+    db.push.subs[user.id] = list.slice(-5);
+    save();
+    return json(res, 200, { ok: true });
+  }
+  if (m === "POST" && p === "/api/push/unsubscribe") {
+    const body = await readJson(req);
+    if (db.push.subs[user.id]) {
+      db.push.subs[user.id] = db.push.subs[user.id].filter((x) => x.endpoint !== body.endpoint);
+      if (!db.push.subs[user.id].length) delete db.push.subs[user.id];
+      save();
+    }
+    return json(res, 200, { ok: true });
+  }
+  if (m === "POST" && p === "/api/presence") {
+    const body = await readJson(req);
+    lastVisible.set(user.id, body.visible ? Date.now() : 0);
+    return json(res, 200, { ok: true });
+  }
+
   if (m === "POST" && p === "/api/logout") {
     const tok = getSessionToken(req);
     if (tok) { delete db.sessions[sha(tok)]; save(); }
@@ -278,6 +400,7 @@ async function handleApi(req, res, p) {
       chat.read[user.id] = chat.seq; // свои сообщения считаются прочитанными
       save();
       chat.members.forEach((uid) => push(uid, "msg", { chatId: chat.id, msg, chat: summary(chat, uid) }));
+      notifyPeer(user, peerId, chat, text);
       return json(res, 200, { message: msg });
     }
 
@@ -339,8 +462,15 @@ setInterval(() => {
   pending.forEach((v, k) => { if (v.exp < now) pending.delete(k); });
 }, 25000);
 
-server.listen(PORT, () => {
-  console.log("Мессенджер запущен: http://localhost:" + PORT);
-  if (DEV_MODE) console.log("ТЕСТОВЫЙ РЕЖИМ: SMS не отправляются, код входа показывается на экране.");
-  else if (!SMS_ENABLED) console.log("ВНИМАНИЕ: SMS не настроены (TWILIO_*), войти будет невозможно.");
+loadDb().then(() => {
+  initPush();
+  server.listen(PORT, () => {
+    console.log("Мессенджер запущен: http://localhost:" + PORT);
+    console.log(PUSH_READY ? "Уведомления включены." : "Уведомления выключены (не установлена библиотека web-push).");
+    if (DEV_MODE) console.log("ТЕСТОВЫЙ РЕЖИМ: SMS не отправляются, код входа показывается на экране.");
+    else if (!SMS_ENABLED) console.log("ВНИМАНИЕ: SMS не настроены (TWILIO_*), войти будет невозможно.");
+  });
+}).catch((e) => {
+  console.error("Не удалось подключиться к базе данных:", e.message);
+  process.exit(1);
 });
