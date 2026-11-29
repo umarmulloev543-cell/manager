@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0F6B5C">
+<title>Мессенджер</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Мессенджер">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;800&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<div id="auth" class="auth" hidden>
+  <div class="card">
+    <div class="hero" aria-hidden="true"><i></i><i></i><i></i></div>
+
+    <section id="step-phone">
+      <h1>Войти в мессенджер</h1>
+      <p class="lead">Введи номер телефона, мы отправим код подтверждения.</p>
+      <input id="phone" class="field" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 900 123-45-67" aria-label="Номер телефона">
+      <button id="phone-go" class="btn">Получить код</button>
+    </section>
+
+    <section id="step-code" hidden>
+      <h1>Введи код</h1>
+      <p class="lead">Код отправлен на <b id="code-to"></b></p>
+      <input id="code" class="field code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-label="Код из SMS">
+      <div id="dev" class="dev" hidden>Тестовый режим: SMS не отправляются. Код: <b id="dev-code"></b></div>
+      <button id="code-go" class="btn">Войти</button>
+      <div class="links">
+        <button id="resend" class="link" disabled></button>
+        <button id="change" class="link">Изменить номер</button>
+      </div>
+    </section>
+
+    <section id="step-name" hidden>
+      <h1>Как тебя зовут?</h1>
+      <p class="lead">Это имя увидят твои собеседники.</p>
+      <input id="name" class="field" maxlength="30" autocomplete="name" placeholder="Имя" aria-label="Имя">
+      <button id="name-go" class="btn">Продолжить</button>
+    </section>
+
+    <p id="auth-err" class="err" role="alert"></p>
+  </div>
+</div>
+
+<div id="app" class="app" hidden>
+  <aside class="side">
+    <div class="side-head">
+      <div id="me" class="me"></div>
+      <button id="new-chat" class="icon-btn" aria-label="Новый чат" title="Новый чат">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+      <button id="logout" class="icon-btn" aria-label="Выйти" title="Выйти">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+      </button>
+    </div>
+    <input id="search" class="search" type="search" placeholder="Поиск по чатам" aria-label="Поиск по чатам">
+    <div id="list" class="list"></div>
+  </aside>
+
+  <main class="main">
+    <div id="placeholder" class="placeholder">
+      <h2>Выбери чат</h2>
+      <p>Или нажми «+», чтобы написать человеку по номеру телефона.</p>
+    </div>
+    <section id="chat" class="chat" hidden>
+      <header class="chat-head">
+        <button id="back" class="icon-btn back" aria-label="Назад">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <div id="peer-av"></div>
+        <div class="peer"><b id="peer-name"></b><span id="peer-phone"></span></div>
+      </header>
+      <div id="msgs" class="msgs" aria-live="polite"></div>
+      <div class="composer">
+        <textarea id="text" rows="1" maxlength="2000" placeholder="Сообщение" aria-label="Сообщение"></textarea>
+        <button id="send" class="send" aria-label="Отправить" disabled>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4l17.5-7.5a1 1 0 0 0 0-1.8L3.4 3.6a1 1 0 0 0-1.4 1.2L4.2 11l8.3 1-8.3 1-2.2 6.2a1 1 0 0 0 1.4 1.2z"/></svg>
+        </button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="modal" class="modal" hidden>
+  <div class="card">
+    <h1>Новый чат</h1>
+    <p class="lead">Введи номер человека, который уже зарегистрирован в мессенджере.</p>
+    <input id="peer-input" class="field" type="tel" inputmode="tel" placeholder="+7 900 123-45-67" aria-label="Номер собеседника">
+    <p id="modal-err" class="err" role="alert"></p>
+    <button id="modal-go" class="btn">Открыть чат</button>
+    <div class="links"><button id="modal-close" class="link">Отмена</button></div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>
