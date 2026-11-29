@@ -56,6 +56,13 @@
     a.style.background = colorFor(u.id);
     return a;
   }
+  function clean(t) {
+    return String(t || "")
+      .replace(/[\u200B-\u200F\u2060\uFEFF\u3164\u2800\u115F\u1160]/g, "")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  }
   function displayName(u) { return u.name || u.phone; }
   function sameDay(a, b) { return a.toDateString() === b.toDateString(); }
   function clock(t) { return new Date(t).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }); }
@@ -206,7 +213,7 @@
       if (c.last) top.appendChild(el("span", "item-time", shortTime(c.last.t)));
       var bottom = el("div", "item-bottom");
       var prefix = c.last && c.last.from === state.me.id ? "Ты: " : "";
-      bottom.appendChild(el("span", "item-text", c.last ? prefix + c.last.text : "Нет сообщений"));
+      bottom.appendChild(el("span", "item-text", c.last ? prefix + clean(c.last.text).replace(/\s+/g, " ") : "Нет сообщений"));
       if (c.unread) bottom.appendChild(el("span", "badge", c.unread > 99 ? "99+" : String(c.unread)));
       main.appendChild(top);
       main.appendChild(bottom);
@@ -260,7 +267,7 @@
       if (key !== lastDay) { box.appendChild(el("div", "day", dayLabel(m.t))); lastDay = key; }
       var mine = m.from === state.me.id;
       var b = el("div", "msg " + (mine ? "me" : "them"));
-      b.appendChild(document.createTextNode(m.text));
+      b.appendChild(document.createTextNode(clean(m.text)));
       var meta = el("span", "meta");
       meta.appendChild(document.createTextNode(clock(m.t)));
       if (mine) meta.appendChild(el("span", null, m.n <= peerRead ? "✓✓" : "✓"));
