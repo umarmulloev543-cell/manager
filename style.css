@@ -76,7 +76,8 @@ h2{font-size:20px;margin:0 0 6px}
 .msg{max-width:min(78%,520px);padding:8px 12px 6px;border-radius:18px;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 1px 1px rgba(16,33,29,.05)}
 .msg.me{align-self:flex-end;background:var(--brand);color:var(--brand-ink);border-bottom-right-radius:6px}
 .msg.them{align-self:flex-start;background:var(--theirs);border:1px solid var(--line);border-bottom-left-radius:6px}
-.meta{float:right;margin:7px 0 0 12px;font-size:11px;opacity:.75;display:flex;gap:4px;align-items:center;line-height:1}
+.meta{float:right;margin:7px 0 0 12px;font-size:11px;opacity:.75;line-height:1;white-space:nowrap}
+.meta span{margin-left:4px}
 .composer{display:flex;gap:8px;align-items:flex-end;padding:10px 12px;padding-bottom:max(10px,env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line)}
 .composer textarea{flex:1;resize:none;max-height:140px;min-height:44px;padding:11px 16px;border-radius:22px;border:1px solid var(--line);background:var(--panel-2);line-height:1.35}
 .composer textarea:focus{outline:none;border-color:var(--brand)}
